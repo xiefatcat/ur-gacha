@@ -10,3 +10,6 @@
 !/tools/
 !/tools/README.md
 !/tools/regions.py
+!/.github/
+!/.github/workflows/
+!/.github/workflows/register-release.yml

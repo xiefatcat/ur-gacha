@@ -26,9 +26,9 @@ def selfcheck(proxy=""):
     print("=" * 62)
     print("URnetwork 注册机 · 自检")
     ip = U.current_ip(proxy=proxy)
-    print(f"  注册出口 IP : {ip or '获取失败'}")
+    print(f"  注册出口自检 : {'正常' if ip else '获取失败'}")
     ok, detail = U.ur_reachable(proxy=proxy)
-    print(f"  URnetwork   : {'可达' if ok else '不可达'} ({detail})")
+    print(f"  URnetwork   : {'可达' if ok else '不可达'}")
     print("=" * 62)
     if not ok:
         print("[致命] 注册出口无法访问 URnetwork API，终止运行。")
@@ -50,8 +50,11 @@ def checkpoint(state, state_path):
         U.save_json(state_path, state)
 
 
-def one_account(idx, prefix, wait_code, proxy, state=None, state_path=None):
-    """创建或恢复一个账号；每个远端阶段成功后立即保存检查点。"""
+def one_account(idx, prefix, wait_code, proxy, state=None, state_path=None, display=print):
+    """创建或恢复一个账号；每个远端阶段成功后立即保存检查点。
+
+    display 只接收不含凭据的阶段与状态文字，因此无论显示模式如何都不会泄露密钥。
+    """
     state = state if isinstance(state, dict) else {}
     if state.get("stage") == "complete":
         return public_account(state)
@@ -67,7 +70,7 @@ def one_account(idx, prefix, wait_code, proxy, state=None, state_path=None):
         st, mailbox = U.mailbox(state["user_name"], proxy=proxy)
         if st != 200 or not isinstance(mailbox, dict) \
                 or not mailbox.get("address") or not mailbox.get("jwt"):
-            raise RuntimeError(f"创建临时邮箱失败 HTTP={st} {str(mailbox)[:180]}")
+            raise RuntimeError(f"创建临时邮箱失败 HTTP={st}")
         state["email"] = mailbox["address"]
         state["mailbox_jwt"] = mailbox["jwt"]
         checkpoint(state, state_path)
@@ -78,7 +81,8 @@ def one_account(idx, prefix, wait_code, proxy, state=None, state_path=None):
                                 state["user_name"], proxy=proxy)
         msg = response if isinstance(response, str) else (response or {}).get("error") or response
         if st != 200 or not isinstance(response, dict):
-            raise RuntimeError(f"网络创建失败 HTTP={st} {str(msg)[:220]}")
+            code = msg.get("code") if isinstance(msg, dict) else ""
+            raise RuntimeError(f"网络创建失败 HTTP={st}" + (f" {code}" if code else ""))
         state["signup_done"] = True
         checkpoint(state, state_path)
 
@@ -86,11 +90,11 @@ def one_account(idx, prefix, wait_code, proxy, state=None, state_path=None):
         err = verification.get("send_error") or {}
         if err:
             wait = int(err.get("retry_after_seconds") or 300)
-            print(f"  [i] 发码被限速({err.get('code')})，等待 {wait}s")
+            display(f"  [i] 发码被限速({err.get('code')})，等待 {wait}s")
             time.sleep(wait + 5)
             st2, resent = U.verify_send(email, proxy=proxy)
             if st2 != 200:
-                print(f"  [!] 补发验证码 HTTP={st2}，继续轮询邮箱：{str(resent)[:120]}")
+                display(f"  [!] 补发验证码 HTTP={st2}，继续轮询邮箱")
 
     if not state.get("network_jwt") and not state.get("verify_code"):
         deadline = time.monotonic() + wait_code
@@ -98,7 +102,7 @@ def one_account(idx, prefix, wait_code, proxy, state=None, state_path=None):
         while time.monotonic() < deadline and not state.get("verify_code"):
             st, mail_response = U.mails(state["mailbox_jwt"], proxy=proxy)
             if st != 200 or not isinstance(mail_response, dict):
-                raise RuntimeError(f"读取邮箱失败 HTTP={st} {str(mail_response)[:180]}")
+                raise RuntimeError(f"读取邮箱失败 HTTP={st}")
             for mail in mail_response.get("results") or []:
                 code = U.extract_code(mail.get("raw") or "")
                 if code:
@@ -114,7 +118,7 @@ def one_account(idx, prefix, wait_code, proxy, state=None, state_path=None):
                         retry = max(retry, int(error.get("retry_after_seconds") or 0))
                     resend_at = time.monotonic() + retry
                     if st2 != 200:
-                        print(f"  [!] 重发验证码 HTTP={st2}，{retry}s 后再试")
+                        display(f"  [!] 重发验证码 HTTP={st2}，{retry}s 后再试")
                 time.sleep(8)
         if not state.get("verify_code"):
             raise RuntimeError("收码超时（验证码未到）；续跑状态已保留")
@@ -123,7 +127,7 @@ def one_account(idx, prefix, wait_code, proxy, state=None, state_path=None):
         st, verified = U.verify(email, state["verify_code"], proxy=proxy)
         jwt = ((verified or {}).get("network") or {}).get("by_jwt") if isinstance(verified, dict) else None
         if not jwt:
-            raise RuntimeError(f"验证码校验失败 HTTP={st} {str(verified)[:180]}")
+            raise RuntimeError(f"验证码校验失败 HTTP={st}")
         state["network_jwt"] = jwt
         checkpoint(state, state_path)
 
@@ -134,7 +138,7 @@ def one_account(idx, prefix, wait_code, proxy, state=None, state_path=None):
                 st, created = U.code_create(state["network_jwt"], proxy=proxy)
                 auth_code = created.get("auth_code") if isinstance(created, dict) else None
                 if not auth_code:
-                    raise RuntimeError(f"取授权码失败 HTTP={st} {str(created)[:180]}")
+                    raise RuntimeError(f"取授权码失败 HTTP={st}")
                 state["auth_code"] = auth_code
                 checkpoint(state, state_path)
             st, logged_in = U.code_login(state["auth_code"], proxy=proxy)
@@ -143,7 +147,7 @@ def one_account(idx, prefix, wait_code, proxy, state=None, state_path=None):
                 state["session_jwt"] = session
                 checkpoint(state, state_path)
                 break
-            last_error = f"HTTP={st} {str(logged_in)[:180]}"
+            last_error = f"HTTP={st}"
             # 授权码可能已使用或过期；保留 network_jwt，下次重新生成授权码。
             state.pop("auth_code", None)
             checkpoint(state, state_path)
@@ -154,7 +158,7 @@ def one_account(idx, prefix, wait_code, proxy, state=None, state_path=None):
         st, key_response = U.make_api_key(state["session_jwt"], proxy=proxy)
         key = key_response.get("api_key") if isinstance(key_response, dict) else None
         if not key:
-            raise RuntimeError(f"创建 API Key 失败 HTTP={st} {str(key_response)[:180]}；续跑状态已保留")
+            raise RuntimeError(f"创建 API Key 失败 HTTP={st}；续跑状态已保留")
         state["api_key"] = key
         state["stage"] = "complete"
         checkpoint(state, state_path)
@@ -162,7 +166,7 @@ def one_account(idx, prefix, wait_code, proxy, state=None, state_path=None):
     return public_account(state)
 
 
-def main():
+def build_parser():
     ap = argparse.ArgumentParser(description="URnetwork 注册机")
     ap.add_argument("--count", type=int, required=True, help="本次新增账号数量")
     ap.add_argument("--out", required=True, help="完整账号保存文件（JSON，追加写）")
@@ -171,6 +175,17 @@ def main():
     ap.add_argument("--wait-code", type=int, default=300, help="单账号收码最长等待秒数")
     ap.add_argument("--max-fail", type=int, default=3, help="连续失败多少次后终止")
     ap.add_argument("--state", default="", help="续跑状态文件（默认与账号文件同名 .register-state.json）")
+    visibility = ap.add_mutually_exclusive_group()
+    visibility.add_argument("--show-credentials", dest="show_credentials", action="store_true",
+                            help="仅在可信的本地终端显示邮箱、密码、用户名和 API Key")
+    visibility.add_argument("--hide-credentials", dest="show_credentials", action="store_false",
+                            help="隐藏凭据并只输出不含机密的进度；未指定任一方时默认隐藏")
+    ap.set_defaults(show_credentials=False)
+    return ap
+
+
+def main():
+    ap = build_parser()
     args = ap.parse_args()
     if args.count < 1 or args.wait_code < 1 or args.max_fail < 1:
         ap.error("--count/--wait-code/--max-fail 必须大于 0")
@@ -196,7 +211,8 @@ def main():
         print(f"  目标数量    : {args.count}")
         print(f"  保存位置    : {out}")
         print(f"  已有账号    : {len(accounts)}")
-        print(f"  续跑状态    : {state.get('stage', '新建')} {state.get('email', '')}")
+        print(f"  续跑状态    : {state.get('stage', '新建')}")
+        print(f"  凭据显示    : {'开启（仅可信终端）' if args.show_credentials else '隐藏'}")
         print("=" * 62)
 
         started = time.time()
@@ -209,7 +225,10 @@ def main():
                                    state=state, state_path=state_path)
                 # 若上次已写账号文件、但未删除 complete 状态，先去重再继续新账号。
                 if any(x.get("email") == acct["email"] for x in accounts if isinstance(x, dict)):
-                    print(f"  [i] 账号 {acct['email']} 已落盘，清除续跑状态")
+                    if args.show_credentials:
+                        print(f"  [i] 账号 {acct['email']} 已落盘，清除续跑状态")
+                    else:
+                        print("  [i] 该账号已落盘，清除续跑状态", flush=True)
                     state = {}
                     state_path.unlink(missing_ok=True)
                     continue
@@ -224,7 +243,10 @@ def main():
             except Exception as e:
                 failed += 1
                 streak += 1
-                print(f"  [x] 失败: {e}", flush=True)
+                if args.show_credentials:
+                    print(f"  [x] 失败: {e}", flush=True)
+                else:
+                    print(f"  [x] 失败（HTTP/阶段错误，已隐藏详情）", flush=True)
                 if "Too many accounts" in str(e) or "429" in str(e):
                     print("  [!] 命中注册限速；保留续跑状态，可换出口后继续")
                 if streak >= args.max_fail:
@@ -234,10 +256,13 @@ def main():
                 continue
             succeeded += 1
             streak = 0
-            print(f"  [✓] 邮箱   : {acct['email']}")
-            print(f"      密码   : {acct['password']}")
-            print(f"      名称   : {acct['network']} (user_name={acct['user_name']})")
-            print(f"      API_KEY: {acct['api_key']}")
+            if args.show_credentials:
+                print(f"  [✓] 邮箱   : {acct['email']}")
+                print(f"      密码   : {acct['password']}")
+                print(f"      名称   : {acct['network']} (user_name={acct['user_name']})")
+                print(f"      API_KEY: {acct['api_key']}")
+            else:
+                print(f"  [✓] 账号 #{idx} 已保存（凭据已隐藏）")
 
         el = time.time() - started
         total = succeeded + failed
@@ -255,9 +280,12 @@ def main():
     except KeyboardInterrupt:
         print("\n[!] 用户中断，续跑状态已保留")
         return 130
-    except Exception:
-        print("\n[致命] 脚本异常，原文件未被清空：")
-        traceback.print_exc()
+    except Exception as e:
+        if args.show_credentials:
+            print("\n[致命] 脚本异常，原文件未被清空：")
+            traceback.print_exc()
+        else:
+            print(f"\n[致命] 脚本异常（{type(e).__name__}），原文件未被清空；详细内容已隐藏")
         return 2
 
 

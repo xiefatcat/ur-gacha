@@ -6,6 +6,7 @@
 - `ur_draw.py`：按地区抽取并筛选出口，导出 Clash 配置。
 - `urcommon.py`：两套工具共用的接口封装。
 - `tools/regions.py`：附加的地区池探测工具，详见 [`tools/README.md`](tools/README.md)。
+- `.github/workflows/register-release.yml`：手动触发的 GitHub Actions 注册并以 GPG 加密资产发布 Release 的工作流。
 
 ## 环境
 
@@ -43,7 +44,7 @@ Copy-Item mail_config.example.json mail_config.json
 
 ## 注册机参数
 
-`ur_register.py` 的 7 个命令行参数：
+`ur_register.py` 的 9 个业务参数：
 
 | 参数 | 必填 | 默认值 | 说明 |
 |---|---|---|---|
@@ -54,13 +55,20 @@ Copy-Item mail_config.example.json mail_config.json
 | `--wait-code SEC` | 否 | `300` | 单个账号等待验证码的最长秒数，必须大于 0；等待期间轮询邮箱并可能重发验证码 |
 | `--max-fail N` | 否 | `3` | 连续失败达到 N 次后停止本次运行，必须大于 0；成功一次会把连续失败次数清零 |
 | `--state PATH` | 否 | 由 `--out` 派生 | 断点续跑状态 JSON 路径；默认把账号文件的后缀替换为 `.register-state.json`，例如 `accounts.json` → `accounts.register-state.json` |
+| `--show-credentials` | 否 | 关闭 | 仅在可信的本地安全终端使用：注册成功后显示邮箱、密码、网络名/用户名和 API Key，异常时显示完整细节。它与 `--hide-credentials` 互斥 |
+| `--hide-credentials` | 否 | 开启（隐藏） | 不输出邮箱、密码、用户名、API Key、验证码、邮箱令牌、代理地址或异常响应内容；仅输出不含机密的进度，适合 CI/Actions。未传这两个开关时也默认隐藏 |
 
 示例：
 
 ```powershell
-python ur_register.py --count 1 --out accounts.json
-python ur_register.py --count 2 --out accounts.json --proxy http://127.0.0.1:8080 --prefix demo --wait-code 180 --max-fail 2 --state accounts.register-state.json
+# 本地可信终端：请显式开启凭据显示
+python ur_register.py --count 1 --out accounts.json --show-credentials
+
+# CI/Actions 或其他会记录日志的环境：显式隐藏（默认也是隐藏）
+python ur_register.py --count 1 --out accounts.json --hide-credentials
 ```
+
+两个开关由 argparse 互斥组定义，同时传入 `--show-credentials --hide-credentials` 会被命令行解析器拒绝。隐藏模式下，完整账号仍写入 `--out` 指定的 JSON，续跑状态仍写入 `--state`；需要显示找回时可在本地安全终端重新查看账号文件。
 
 每个远端阶段成功后都会写入续跑状态。中断后再次运行同一命令会从检查点继续；续跑文件可能包含邮箱令牌等阶段性敏感信息，账号文件写成功后该状态文件会被删除。`accounts.json` 只记录完整账号，`--out` 与 `--state` 解析到同一路径时会被拒绝。
 
@@ -133,6 +141,60 @@ python tools/regions.py --cache locations_cli.json --proxy http://127.0.0.1:8080
 
 它支持 5 个参数（`-h` / `--help` 除外）：`--min N`（默认 `0`）、`--privacy`（关闭）、`--json`（关闭）、`--cache PATH`（留空则不写文件，写入完整而未过滤的地区列表）、`--proxy URL`（默认直连）。附带工具位于独立目录 `tools/`，完整参数说明、示例和退出码见 [`tools/README.md`](tools/README.md)。
 
+## GitHub Actions：注册并发布加密账号
+
+仓库提供手动触发的工作流 [`.github/workflows/register-release.yml`](.github/workflows/register-release.yml)。它使用 runner 上临时创建的邮箱和账号，完成后只把 GPG 对称加密的账号 JSON 及其 SHA-256 校验文件发布到 Release；明文账号、注册日志和邮箱配置都不会进入 Release 或 Actions 日志。
+
+### 1. 先配置 Secrets
+
+在仓库的 **Settings → Secrets and variables → Actions → New repository secret** 中手动添加以下四项（不要在 workflow 输入框中填写它们）：
+
+| Secret 名称 | 内容 |
+|---|---|
+| `UR_MAIL_API_BASE` | 临时邮箱服务的 HTTP(S) 根地址，如 `https://mail.example.com` |
+| `UR_MAIL_DOMAIN` | 临时邮箱域名，如 `example.com` |
+| `UR_MAIL_ADMIN_AUTH` | 邮箱管理接口的 `x-admin-auth` 值 |
+| `UR_ACCOUNT_PASSPHRASE` | 你自己设置的加密口令；工作流要求至少 24 个可打印字符，且同时包含字母和数字、至少 10 种不同字符 |
+
+`UR_ACCOUNT_PASSPHRASE` 建议使用密码管理器随机生成 32 位以上口令，不要复用邮箱管理密钥或 GitHub 登录密码。工作流在加密前会检查口令长度和基本复杂度，并通过标准输入传给 GPG，不放入命令行参数。
+
+也可在设置了审批规则的 GitHub Environment 中保存这些 Secrets，以限制谁可以触发发布。
+
+### 2. 手动运行工作流
+
+在 **Actions → Register accounts and encrypted release → Run workflow** 中选择 `main` 分支并填写：
+
+| 输入项 | 必填 | 默认值 | 说明 |
+|---|---|---|---|
+| `account_count` | 是 | `1` | 本次注册的账号数量，范围 `1-500` |
+| `account_prefix` | 否 | `urnet` | 用户名/邮箱前缀，格式 `[A-Za-z0-9][A-Za-z0-9_-]{0,31}` |
+| `wait_code` | 是 | `300` | 单账号等待验证码的最长秒数，范围 `5-3600` |
+| `max_fail` | 是 | `3` | 连续失败多少次终止，范围 `1-50` |
+| `proxy` | 否 | 空 | 可选的 HTTP(S) 代理 URL；不允许携带用户名或密码，留空直连 |
+| `version` | 是 | 无 | 自定义版本号（如 `1.2.0`），用于 Release 标题和资产文件名 |
+| `tag` | 是 | 无 | 自定义 Release 标签（如 `urnet-1.2.0`），对应 Git 标签名 |
+
+工作流名称、版本号和标签都来自你的输入。若该标签已经存在一个 Release，工作流会失败且不会覆盖已有资产。
+
+### 3. 解密下载的资产
+
+成功发布后，Release 中会有 `urnet-accounts-<version>.json.gpg` 及其 `.sha256` 校验文件。下载后在本地解密，口令由 GPG 交互式询问：
+
+```bash
+sha256sum -c urnet-accounts-<version>.json.gpg.sha256
+gpg --output accounts.json --decrypt urnet-accounts-<version>.json.gpg
+```
+
+Windows 下可用 `certutil -hashfile urnet-accounts-<version>.json.gpg SHA256` 核对校验值。解密后的 `accounts.json` 是可直接提供给 `ur_draw.py --accounts` 的完整账号 JSON，请保存在不被提交的位置。
+
+### 安全边界
+
+- 工作流只响应 `workflow_dispatch`，不监听 `pull_request` 等外部触发事件。
+- checkout 不保存 Git 凭据，`GITHUB_TOKEN` 仅在创建 Release 的步骤使用，工作流权限限制为 `contents: write`。
+- 邮箱配置 Secrets 只写入权限为 `0600` 的临时 JSON 供注册机读取；注册机显式使用 `--hide-credentials`，并且其标准输出和错误输出重定向到临时文件，不打印到 Actions 日志。失败时只报告退出码。
+- 加密采用 GPG 对称加密、AES-256、SHA-512 S2K、迭代次数 `65011712`；明文文件在加密后即删除，临时目录在步骤结束时（包括失败时）清理。
+- Release 仅包含 `.json.gpg` 密文和密文的 `.sha256`；不会上传 `accounts.json`、注册日志、邮箱配置或 `GITHUB_TOKEN`。仓库仍不保存任何运行密钥。
+
 ## 运行产物与发布范围
 
-注册机和抽卡机运行时会在本地生成账号、续跑状态、Clash 配置、节点明细、已尝试记录和 IP 缓存等文件，其中可能包含令牌、出口地址等敏感信息。仓库只包含 `ur_register.py`、`ur_draw.py`、`urcommon.py`、邮箱配置示例、`tools/regions.py`、`tools/README.md`、`.gitignore` 和本说明；`.gitignore` 默认忽略全部文件再按白名单放行，邮箱配置、账号文件、代理/节点输出、缓存、日志及归档均不纳入版本控制。
+注册机和抽卡机运行时会在本地生成账号、续跑状态、Clash 配置、节点明细、已尝试记录和 IP 缓存等文件，其中可能包含令牌、出口地址等敏感信息。仓库只包含 `ur_register.py`、`ur_draw.py`、`urcommon.py`、邮箱配置示例、`tools/regions.py`、`tools/README.md`、`.github/workflows/register-release.yml`、`.gitignore` 和本说明；`.gitignore` 默认忽略全部文件再按白名单放行，邮箱配置、账号文件、代理/节点输出、缓存、日志及归档均不纳入版本控制。

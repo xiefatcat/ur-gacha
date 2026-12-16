@@ -23,8 +23,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CTX = ssl.create_default_context()
-CURL = "curl.exe"
-CURL_FLAGS = ["-s", "--ssl-no-revoke", "--compressed"]
+CURL = "curl.exe" if os.name == "nt" else "curl"
+CURL_FLAGS = ["-s", "--compressed"] + (["--ssl-no-revoke"] if os.name == "nt" else [])
 
 API = "https://api.bringyour.com"
 IPPURE_URL = "https://my.ippure.com/v1/info"
