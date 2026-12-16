@@ -1,0 +1,5 @@
+{
+  "api_base": "https://mail.example.com",
+  "domain": "example.com",
+  "admin_auth": "replace-with-your-mail-admin-token"
+}

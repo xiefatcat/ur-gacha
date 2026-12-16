@@ -1,0 +1,9 @@
+# 默认忽略所有本机文件，仅按白名单发布以下源码、示例配置和说明。
+# accounts.json、mail_config.json、代理/节点输出、缓存、归档等都不会被 Git 跟踪。
+*
+!/.gitignore
+!/README.md
+!/mail_config.example.json
+!/urcommon.py
+!/ur_register.py
+!/ur_draw.py
