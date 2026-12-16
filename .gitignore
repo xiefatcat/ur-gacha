@@ -7,3 +7,6 @@
 !/urcommon.py
 !/ur_register.py
 !/ur_draw.py
+!/tools/
+!/tools/README.md
+!/tools/regions.py

@@ -5,6 +5,7 @@
 - `ur_register.py`：注册账号，并支持从检查点续跑。
 - `ur_draw.py`：按地区抽取并筛选出口，导出 Clash 配置。
 - `urcommon.py`：两套工具共用的接口封装。
+- `tools/regions.py`：附加的地区池探测工具，详见 [`tools/README.md`](tools/README.md)。
 
 ## 环境
 
@@ -117,6 +118,21 @@ python ur_draw.py --nodes 2 --accounts accounts.json --region us --redraw-config
 - 若节点明细是空数组或不存在（含只有配置文件存在、没有同名 JSON），则回退到 `--accounts` 中所有带 `api_key` 的账号；此时目标数量使用 `--nodes` 的值。
 - `--redraw-config` 不带值时必须配合 `--out`；`--nodes` 在两种模式下都由命令行解析器要求必填，`--max-candidates`、`--fraud-max`、`--allow-rp` 等筛选参数继续生效。
 
+## 附加工具
+
+### 地区池探测（`tools/regions.py`）
+
+`tools/regions.py` 拉取当前地区池，按在线提供商数量降序列出各国/地区及其 `strong_privacy`、`stable` 和 `location_id`，可用于为抽卡机的 `--region` 选地区。它只需要公共层 `urcommon.py`，不需要账号或邮箱配置。
+
+```powershell
+python tools/regions.py
+python tools/regions.py --min 50
+python tools/regions.py --privacy --json
+python tools/regions.py --cache locations_cli.json --proxy http://127.0.0.1:8080
+```
+
+它支持 5 个参数（`-h` / `--help` 除外）：`--min N`（默认 `0`）、`--privacy`（关闭）、`--json`（关闭）、`--cache PATH`（留空则不写文件，写入完整而未过滤的地区列表）、`--proxy URL`（默认直连）。附带工具位于独立目录 `tools/`，完整参数说明、示例和退出码见 [`tools/README.md`](tools/README.md)。
+
 ## 运行产物与发布范围
 
-注册机和抽卡机运行时会在本地生成账号、续跑状态、Clash 配置、节点明细、已尝试记录和 IP 缓存等文件，其中可能包含令牌、出口地址等敏感信息。仓库只包含 `ur_register.py`、`ur_draw.py`、`urcommon.py`、邮箱配置示例、`.gitignore` 和本说明；`.gitignore` 默认忽略全部文件再按白名单放行，邮箱配置、账号文件、代理/节点输出、缓存、日志及归档均不纳入版本控制。
+注册机和抽卡机运行时会在本地生成账号、续跑状态、Clash 配置、节点明细、已尝试记录和 IP 缓存等文件，其中可能包含令牌、出口地址等敏感信息。仓库只包含 `ur_register.py`、`ur_draw.py`、`urcommon.py`、邮箱配置示例、`tools/regions.py`、`tools/README.md`、`.gitignore` 和本说明；`.gitignore` 默认忽略全部文件再按白名单放行，邮箱配置、账号文件、代理/节点输出、缓存、日志及归档均不纳入版本控制。
