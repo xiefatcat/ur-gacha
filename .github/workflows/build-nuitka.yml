@@ -4,20 +4,56 @@ on:
   workflow_dispatch:
     inputs:
       label:
-        description: "构建标签，用于产物和 Artifact 名称（字母、数字、点、下划线、连字符）"
+        description: "Release 标签和构建标签，例如 nuitka-v1.0.0（字母、数字、点、下划线、连字符）"
         required: true
-        default: "manual"
+        default: "nuitka-manual"
+        type: string
+      version:
+        description: "Release 版本标题，例如 1.0.0"
+        required: true
+        default: "1.0.0"
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: nuitka-build-${{ inputs.label }}
+  group: nuitka-release-${{ inputs.label }}
   cancel-in-progress: false
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ inputs.label }}
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Validate inputs and ensure release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$RELEASE_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
+            echo "::error::label 格式不合法"
+            exit 1
+          fi
+          if ! [[ "$RELEASE_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$ ]]; then
+            echo "::error::version 格式不合法"
+            exit 1
+          fi
+          if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "release_exists=true"
+          else
+            gh release create "$RELEASE_TAG" --repo "$GH_REPO" --target "$GITHUB_SHA" \
+              --title "$RELEASE_VERSION" \
+              --notes "Nuitka builds for Linux and Windows. Assets include executable archives, SHA-256 checksums, example configuration and README."
+          fi
+
   build:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -28,6 +64,9 @@ jobs:
             platform: windows
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env:
+      BUILD_LABEL: ${{ inputs.label }}
+      RELEASE_TAG: ${{ inputs.label }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -50,14 +89,8 @@ jobs:
 
       - name: Build executables with Nuitka
         shell: bash
-        env:
-          BUILD_LABEL: ${{ inputs.label }}
         run: |
           set -euo pipefail
-          if ! [[ "$BUILD_LABEL" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
-            echo "::error::构建标签格式不合法"
-            exit 1
-          fi
           python -B build/build_nuitka.py --label "$BUILD_LABEL" --output-dir "dist/${{ matrix.platform }}"
 
       - name: Smoke test executables
@@ -72,7 +105,7 @@ jobs:
             echo "smoke_ok=$exe"
           done
 
-      - name: Inspect artifacts
+      - name: Inspect archives and checksums
         shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -82,10 +115,12 @@ jobs:
           python -B - <<'PY'
           import hashlib
           import os
+          import zipfile
           from pathlib import Path
-          root = Path("dist") / os.environ["PLATFORM"]
-          expected = [f"ur-register-{os.environ['PLATFORM']}-", f"ur-draw-{os.environ['PLATFORM']}-",
-                      f"ur-regions-{os.environ['PLATFORM']}-", f"ur-decrypt-release-{os.environ['PLATFORM']}-"]
+          platform = os.environ["PLATFORM"]
+          root = Path("dist") / platform
+          expected = [f"ur-register-{platform}-", f"ur-draw-{platform}-",
+                      f"ur-regions-{platform}-", f"ur-decrypt-release-{platform}-"]
           for prefix in expected:
               matches = [p for p in root.iterdir() if p.is_file() and p.name.startswith(prefix)]
               assert len(matches) == 1, (prefix, matches)
@@ -93,16 +128,30 @@ jobs:
               assert path.stat().st_size > 1024, path
               if os.name != "nt":
                   assert os.access(path, os.X_OK), path
-              print(f"{path.name}: {path.stat().st_size} bytes sha256={hashlib.sha256(path.read_bytes()).hexdigest()[:16]}")
-          sums = root / "SHA256SUMS.txt"
-          assert sums.is_file() and len(sums.read_text(encoding="utf-8").splitlines()) >= 4
+              print(f"{path.name}: {path.stat().st_size} bytes")
+          archive = Path("dist") / f"ur-gacha-{os.environ['BUILD_LABEL']}-{platform}.zip"
+          checksum = archive.with_name(archive.name + ".sha256")
+          assert archive.is_file() and checksum.is_file(), archive
+          expected_sha = checksum.read_text(encoding="utf-8").strip().split()[0].lower()
+          actual_sha = hashlib.sha256(archive.read_bytes()).hexdigest()
+          assert expected_sha == actual_sha, "zip checksum mismatch"
+          with zipfile.ZipFile(archive) as zf:
+              names = set(zf.namelist())
+              assert "SHA256SUMS.txt" in names and "mail_config.example.json" in names
+          print(f"archive={archive.name} size={archive.stat().st_size} sha256={actual_sha}")
           print("artifact_inspection=ok")
           PY
 
-      - name: Upload Nuitka build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ur-gacha-${{ inputs.label }}-${{ matrix.platform }}
-          path: dist/${{ matrix.platform }}/
-          if-no-files-found: error
-          retention-days: 14
+      - name: Upload platform release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          archive="dist/ur-gacha-${BUILD_LABEL}-${PLATFORM}.zip"
+          checksum="${archive}.sha256"
+          gh release upload "$RELEASE_TAG" "$archive" "$checksum" \
+            --repo "$GH_REPO" --clobber
+          echo "uploaded=$archive"

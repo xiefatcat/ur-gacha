@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -54,6 +55,13 @@ def build(output_dir, label):
     output_dir.mkdir(parents=True, exist_ok=True)
     if nuitka_root.exists():
         shutil.rmtree(nuitka_root)
+    for stale in output_dir.glob("ur-gacha-*.zip*"):
+        stale.unlink()
+    archive = output_dir.parent / f"ur-gacha-{label}-{platform_name}.zip"
+    archive_checksum = archive.with_name(archive.name + ".sha256")
+    for stale in (archive, archive_checksum):
+        if stale.exists():
+            stale.unlink()
 
     built = []
     for entry, slug in TARGETS:
@@ -120,11 +128,26 @@ def build(output_dir, label):
             checksums.append(f"{sha256(path)}  {path.name}")
     (output_dir / "SHA256SUMS.txt").write_text("\n".join(checksums) + "\n", encoding="utf-8")
 
+    # 平台压缩包用于 Release 分发；压缩包自身另附 SHA-256。
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for path in sorted(output_dir.iterdir()):
+            if path.is_file() and path.name != "SHA256SUMS.txt":
+                zf.write(path, arcname=path.name)
+        zf.write(output_dir / "SHA256SUMS.txt", arcname="SHA256SUMS.txt")
+    archive_checksum.write_text(
+        f"{sha256(archive)}  {archive.name}\n", encoding="utf-8")
+
     shutil.rmtree(nuitka_root, ignore_errors=True)
     print(f"[build] 完成: {', '.join(p.name for p in built)}", flush=True)
+    print(f"[build] 压缩包: {archive.name}", flush=True)
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     parser = argparse.ArgumentParser(description="使用 Nuitka 构建 URnetwork 工具可执行文件")
     parser.add_argument("--output-dir", default="dist", help="产物输出目录，默认 dist")
     parser.add_argument("--label", default=os.environ.get("BUILD_LABEL", "dev"),

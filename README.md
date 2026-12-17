@@ -231,14 +231,22 @@ Windows 下可用 `certutil -hashfile urnet-accounts-<version>.json.gpg SHA256` 
 | `ur-regions-<platform>-<arch>[.exe]` | `tools/regions.py` |
 | `ur-decrypt-release-<platform>-<arch>[.exe]` | `tools/decrypt_release.py` |
 
-构建产物目录还包含 `mail_config.example.json`、`README.md`、`BUILD-INFO.txt` 和列出全部文件 SHA-256 的 `SHA256SUMS.txt`。工作流把各平台目录上传为 `ur-gacha-<label>-linux` 和 `ur-gacha-<label>-windows` Artifact，可在 Actions 运行页下载，保留 14 天。
+构建产物目录还包含 `mail_config.example.json`、`README.md`、`BUILD-INFO.txt` 和列出全部文件 SHA-256 的 `SHA256SUMS.txt`。工作流把每个平台产物打包为 `ur-gacha-<label>-<platform>.zip` 并另附 `.zip.sha256`，作为 GitHub Release 资产上传；不会上传 Actions Artifact。Release 包含两个平台各自的压缩包和校验文件（共 4 个资产）。
+
+### 打包参数
+
+| 输入项 | 必填 | 默认值 | 说明 |
+|---|---|---|---|
+| `label` | 是 | `nuitka-manual` | 同时用作 Release 标签和构建标签，例如 `nuitka-v1.0.0`；只能包含字母、数字、点、下划线、连字符，最长 64 字符 |
+| `version` | 是 | `1.0.0` | Release 标题，例如 `1.0.0`；格式与 `label` 类似，可含 `+` |
 
 ### 运行方式
 
 1. 打开仓库的 **Actions → Build Nuitka executables → Run workflow**。
-2. 输入 `label`（字母、数字、点、下划线、连字符），然后运行，等待 Linux 和 Windows 两个 job 完成。
-3. 从对应 Artifact 下载后，把 `mail_config.example.json` 复制为 `mail_config.json` 并填写邮箱服务参数；**真实 `mail_config.json` 不包含在产物中**。
-4. Windows 示例：
+2. 输入 `label`（例如 `nuitka-v1.0.0`）和 `version`（例如 `1.0.0`），然后运行，等待 Linux 和 Windows 两个 job 完成。
+3. 工作流会先创建或复用该标签对应的 Release，再把平台的 `ur-gacha-<label>-linux.zip` / `ur-gacha-<label>-windows.zip` 及各自 `.sha256` 作为附属资产上传；同名资产会被更新。
+4. 从 Releases 页下载对应平台压缩包，校验 `.sha256` 后解压。把 `mail_config.example.json` 复制为 `mail_config.json` 并填写邮箱服务参数；**真实 `mail_config.json` 不包含在产物中**。
+5. Windows 示例：
 
    ```powershell
    .\ur-register-windows-x86_64.exe --count 1 --out accounts.json --hide-credentials
@@ -247,9 +255,9 @@ Windows 下可用 `certutil -hashfile urnet-accounts-<version>.json.gpg SHA256` 
    .\ur-decrypt-release-windows-x86_64.exe --output accounts.json
    ```
 
-5. Linux 给可执行文件加执行权限后运行同名文件即可。
+6. Linux 给可执行文件加执行权限后运行同名文件即可。
 
-打包后的注册机、抽卡机和地区池工具需要系统可执行 `curl`（Windows 为 `curl.exe`，Linux 为 `curl`）；`ur-decrypt-release` 还需要系统提供 `gpg`。Nuitka 只负责把 Python 代码和标准库打进可执行文件，不内置 curl、gpg 或其他系统工具。可执行文件是命令行程序，不是图形界面，需要参数时运行 `--help` 查看；Linux 产物只能在 Linux 上运行，Windows 产物只能在 Windows 上运行。
+打包后的注册机、抽卡机、地区池工具需要系统可执行 `curl`（Windows 为 `curl.exe`，Linux 为 `curl`）；`ur-decrypt-release` 还需要系统提供 `gpg`。Nuitka 只负责把 Python 代码和标准库打进可执行文件，不内置 curl、gpg 或其他系统工具。可执行文件是命令行程序，不是图形界面，需要参数时运行 `--help` 查看；Linux 产物只能在 Linux 上运行，Windows 产物只能在 Windows 上运行。
 
 > 打包产物内不包含真实的 `mail_config.json`、账号文件、节点输出、缓存或任何令牌。构建脚本本身不会在本地执行生成的二进制，本地测试可使用 `python -B -m unittest test_urnet_cli`。
 
@@ -258,10 +266,10 @@ Windows 下可用 `certutil -hashfile urnet-accounts-<version>.json.gpg SHA256` 
 - 工作流固定使用 Python 3.12、Nuitka `4.4.3`（以及 `ordered-set`、`zstandard` 依赖），Linux 使用 `ubuntu-24.04` runner 并安装 `patchelf`、`gcc`；Windows 使用 `windows-2022` runner 和 MSVC 构建工具。
 - Nuitka 以 `--onefile` 输出四个独立可执行文件，`urcommon.py` 通过 `--include-module=urcommon` 编入每个入口；运行期不依赖 Python 解释器或构建依赖。
 - 外部命令依赖仍由目标机器提供：`ur-register` / `ur-draw` / `ur-regions` 需要 `curl`（Windows 为 `curl.exe`），`ur-decrypt-release` 需要 `gpg`（Windows 可安装 GnuPG 或使用 Git 自带 `gpg.exe`，并通过 `--gpg` 指定）。
-- 工作流只读仓库内容并上传 Artifact，不读取任何 Secrets、不创建 Release、不向外部提交登录凭据。
+- 工作流只创建或复用指定 Release 并上传本平台压缩包及 `.zip.sha256`，不会上传 Actions Artifact、不读取 Secrets、不向外部提交登录凭据。
 
 ## 运行产物与发布范围
 
-> 打包后的注册机和抽卡机以可执行文件所在目录为默认运行目录（把 `mail_config.json` 放在与可执行文件同一目录即可读取，也可用 `UR_MAIL_CONFIG` 指定其他路径）；普通源码运行读取仓库内的 `mail_config.json`。Linux 和 Windows 工作流还会在 runner 内运行每个二进制的 `--help` 做启动冒烟测试后再上传 Artifact。
+> 打包后的注册机和抽卡机以可执行文件所在目录为默认运行目录（把 `mail_config.json` 放在与可执行文件同一目录即可读取，也可用 `UR_MAIL_CONFIG` 指定其他路径）；普通源码运行读取仓库内的 `mail_config.json`。Linux 和 Windows 工作流还会在 runner 内运行每个二进制的 `--help` 做启动冒烟测试后再上传 Release 资产。
 
 注册机和抽卡机运行时会在本地生成账号、续跑状态、Clash 配置、节点明细、已尝试记录和 IP 缓存等文件，其中可能包含令牌、出口地址等敏感信息。仓库只包含 `ur_register.py`、`ur_draw.py`、`urcommon.py`、邮箱配置示例、`tools/regions.py`、`tools/decrypt_release.py`、`tools/README.md`、`build/build_nuitka.py`、`build/requirements-nuitka.txt`、`.github/workflows/register-release.yml`、`.github/workflows/build-nuitka.yml`、`.gitignore` 和本说明；`.gitignore` 默认忽略全部文件再按白名单放行，邮箱配置、账号文件、代理/节点输出、缓存、日志及归档均不纳入版本控制。
