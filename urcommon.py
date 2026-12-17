@@ -21,6 +21,18 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+
+def configure_stdio():
+    """控制台/管道统一使用 UTF-8，避免 Windows 默认代码页无法输出中文帮助。"""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+configure_stdio()
+
 HERE = Path(__file__).resolve().parent
 
 
