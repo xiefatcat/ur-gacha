@@ -14,3 +14,7 @@
 !/.github/
 !/.github/workflows/
 !/.github/workflows/register-release.yml
+!/.github/workflows/build-nuitka.yml
+!/build/
+!/build/build_nuitka.py
+!/build/requirements-nuitka.txt

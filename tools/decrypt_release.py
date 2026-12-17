@@ -388,7 +388,7 @@ def main(argv=None):
     except KeyboardInterrupt:
         print("\n已取消。", file=sys.stderr)
         return 130
-    print(f"解密成功：{len(accounts)} 条账号已写入 {output}")
+    print(f"解密成功：{len(accounts)} 条账号已写入 {output}", flush=True)
     return 0
 
 

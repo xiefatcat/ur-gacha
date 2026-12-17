@@ -150,6 +150,8 @@ python tools/regions.py --cache locations_cli.json --proxy http://127.0.0.1:8080
 
 仓库提供手动触发的工作流 [`.github/workflows/register-release.yml`](.github/workflows/register-release.yml)。它使用 runner 上临时创建的邮箱和账号，完成后只把 GPG 对称加密的账号 JSON 及其 SHA-256 校验文件发布到 Release；明文账号、注册日志和邮箱配置都不会进入 Release 或 Actions 日志。
 
+仓库同时提供手动触发的 Nuitka 打包工作流 [`.github/workflows/build-nuitka.yml`](.github/workflows/build-nuitka.yml)，在 GitHub 的 Linux 和 Windows runner 上分别生成独立可执行文件，详见下文“Nuitka 可执行文件打包”。
+
 ### 1. 先配置 Secrets
 
 在仓库的 **Settings → Secrets and variables → Actions → New repository secret** 中手动添加以下四项（不要在 workflow 输入框中填写它们）：
@@ -214,6 +216,52 @@ Windows 下可用 `certutil -hashfile urnet-accounts-<version>.json.gpg SHA256` 
 - 加密采用 GPG 对称加密、AES-256、SHA-512 S2K、迭代次数 `65011712`；明文文件在加密后即删除，临时目录在步骤结束时（包括失败时）清理。
 - Release 仅包含 `.json.gpg` 密文和密文的 `.sha256`；不会上传 `accounts.json`、注册日志、邮箱配置或 `GITHUB_TOKEN`。仓库仍不保存任何运行密钥。
 
+## Nuitka 可执行文件打包
+
+仓库提供手动触发的 GitHub Actions 工作流 [`.github/workflows/build-nuitka.yml`](.github/workflows/build-nuitka.yml)，使用固定版本的 Nuitka 在 GitHub runner 上为 Linux 和 Windows 构建独立可执行文件；构建脚本是 [`build/build_nuitka.py`](build/build_nuitka.py)，固定构建依赖在 [`build/requirements-nuitka.txt`](build/requirements-nuitka.txt)。
+
+### 打包内容
+
+每个平台生成四个 onefile 可执行文件，并把 `urcommon.py` 及其依赖一起编入：
+
+| 可执行文件名（示例） | 对应源码 |
+|---|---|
+| `ur-register-<platform>-<arch>[.exe]` | `ur_register.py` |
+| `ur-draw-<platform>-<arch>[.exe]` | `ur_draw.py` |
+| `ur-regions-<platform>-<arch>[.exe]` | `tools/regions.py` |
+| `ur-decrypt-release-<platform>-<arch>[.exe]` | `tools/decrypt_release.py` |
+
+构建产物目录还包含 `mail_config.example.json`、`README.md`、`BUILD-INFO.txt` 和列出全部文件 SHA-256 的 `SHA256SUMS.txt`。工作流把各平台目录上传为 `ur-gacha-<label>-linux` 和 `ur-gacha-<label>-windows` Artifact，可在 Actions 运行页下载，保留 14 天。
+
+### 运行方式
+
+1. 打开仓库的 **Actions → Build Nuitka executables → Run workflow**。
+2. 输入 `label`（字母、数字、点、下划线、连字符），然后运行，等待 Linux 和 Windows 两个 job 完成。
+3. 从对应 Artifact 下载后，把 `mail_config.example.json` 复制为 `mail_config.json` 并填写邮箱服务参数；**真实 `mail_config.json` 不包含在产物中**。
+4. Windows 示例：
+
+   ```powershell
+   .\ur-register-windows-x86_64.exe --count 1 --out accounts.json --hide-credentials
+   .\ur-draw-windows-x86_64.exe --nodes 1 --accounts accounts.json --region us --out clash-us.yaml
+   .\ur-regions-windows-x86_64.exe --min 50
+   .\ur-decrypt-release-windows-x86_64.exe --output accounts.json
+   ```
+
+5. Linux 给可执行文件加执行权限后运行同名文件即可。
+
+打包后的注册机、抽卡机和地区池工具需要系统可执行 `curl`（Windows 为 `curl.exe`，Linux 为 `curl`）；`ur-decrypt-release` 还需要系统提供 `gpg`。Nuitka 只负责把 Python 代码和标准库打进可执行文件，不内置 curl、gpg 或其他系统工具。可执行文件是命令行程序，不是图形界面，需要参数时运行 `--help` 查看；Linux 产物只能在 Linux 上运行，Windows 产物只能在 Windows 上运行。
+
+> 打包产物内不包含真实的 `mail_config.json`、账号文件、节点输出、缓存或任何令牌。构建脚本本身不会在本地执行生成的二进制，本地测试可使用 `python -B -m unittest test_urnet_cli`。
+
+### 构建环境说明
+
+- 工作流固定使用 Python 3.12、Nuitka `4.4.3`（以及 `ordered-set`、`zstandard` 依赖），Linux 使用 `ubuntu-24.04` runner 并安装 `patchelf`、`gcc`；Windows 使用 `windows-2022` runner 和 MSVC 构建工具。
+- Nuitka 以 `--onefile` 输出四个独立可执行文件，`urcommon.py` 通过 `--include-module=urcommon` 编入每个入口；运行期不依赖 Python 解释器或构建依赖。
+- 外部命令依赖仍由目标机器提供：`ur-register` / `ur-draw` / `ur-regions` 需要 `curl`（Windows 为 `curl.exe`），`ur-decrypt-release` 需要 `gpg`（Windows 可安装 GnuPG 或使用 Git 自带 `gpg.exe`，并通过 `--gpg` 指定）。
+- 工作流只读仓库内容并上传 Artifact，不读取任何 Secrets、不创建 Release、不向外部提交登录凭据。
+
 ## 运行产物与发布范围
 
-注册机和抽卡机运行时会在本地生成账号、续跑状态、Clash 配置、节点明细、已尝试记录和 IP 缓存等文件，其中可能包含令牌、出口地址等敏感信息。仓库只包含 `ur_register.py`、`ur_draw.py`、`urcommon.py`、邮箱配置示例、`tools/regions.py`、`tools/decrypt_release.py`、`tools/README.md`、`.github/workflows/register-release.yml`、`.gitignore` 和本说明；`.gitignore` 默认忽略全部文件再按白名单放行，邮箱配置、账号文件、代理/节点输出、缓存、日志及归档均不纳入版本控制。
+> 打包后的注册机和抽卡机以可执行文件所在目录为默认运行目录（把 `mail_config.json` 放在与可执行文件同一目录即可读取，也可用 `UR_MAIL_CONFIG` 指定其他路径）；普通源码运行读取仓库内的 `mail_config.json`。Linux 和 Windows 工作流还会在 runner 内运行每个二进制的 `--help` 做启动冒烟测试后再上传 Artifact。
+
+注册机和抽卡机运行时会在本地生成账号、续跑状态、Clash 配置、节点明细、已尝试记录和 IP 缓存等文件，其中可能包含令牌、出口地址等敏感信息。仓库只包含 `ur_register.py`、`ur_draw.py`、`urcommon.py`、邮箱配置示例、`tools/regions.py`、`tools/decrypt_release.py`、`tools/README.md`、`build/build_nuitka.py`、`build/requirements-nuitka.txt`、`.github/workflows/register-release.yml`、`.github/workflows/build-nuitka.yml`、`.gitignore` 和本说明；`.gitignore` 默认忽略全部文件再按白名单放行，邮箱配置、账号文件、代理/节点输出、缓存、日志及归档均不纳入版本控制。

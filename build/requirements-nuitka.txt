@@ -1,0 +1,4 @@
+# Nuitka 构建依赖（仅构建机/CI 需要，打包后的可执行文件不依赖这些包）。
+Nuitka==4.4.3
+ordered-set==4.1.0
+zstandard==0.26.0

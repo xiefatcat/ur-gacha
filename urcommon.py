@@ -22,6 +22,19 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+
+def runtime_dir():
+    """运行目录：普通源码运行用模块目录，Nuitka/冻结运行时用可执行文件目录。"""
+    if "__compiled__" in globals() or getattr(sys, "frozen", False):
+        argv0 = Path(sys.argv[0]).expanduser()
+        if argv0.parent != Path("."):
+            return argv0.resolve().parent
+        return Path.cwd()
+    return HERE
+
+
+RUNTIME_DIR = runtime_dir()
 CTX = ssl.create_default_context()
 CURL = "curl.exe" if os.name == "nt" else "curl"
 CURL_FLAGS = ["-s", "--compressed"] + (["--ssl-no-revoke"] if os.name == "nt" else [])
@@ -29,7 +42,7 @@ CURL_FLAGS = ["-s", "--compressed"] + (["--ssl-no-revoke"] if os.name == "nt" el
 API = "https://api.bringyour.com"
 IPPURE_URL = "https://my.ippure.com/v1/info"
 MAIL_CONFIG_ENV = "UR_MAIL_CONFIG"
-DEFAULT_MAIL_CONFIG = HERE / "mail_config.json"
+DEFAULT_MAIL_CONFIG = RUNTIME_DIR / "mail_config.json"
 
 # 机房/云厂商关键词（命中即判机房）
 CLOUD_PAT = re.compile(
