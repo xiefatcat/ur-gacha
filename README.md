@@ -6,6 +6,7 @@
 - `ur_draw.py`：按地区抽取并筛选出口，导出 Clash 配置。
 - `urcommon.py`：两套工具共用的接口封装。
 - `tools/regions.py`：附加的地区池探测工具，详见 [`tools/README.md`](tools/README.md)。
+- `tools/decrypt_release.py`：自动下载、校验并解密账号 Release 的工具，详见 [`tools/README.md`](tools/README.md)。
 - `.github/workflows/register-release.yml`：手动触发的 GitHub Actions 注册并以 GPG 加密资产发布 Release 的工作流。
 
 ## 环境
@@ -141,6 +142,10 @@ python tools/regions.py --cache locations_cli.json --proxy http://127.0.0.1:8080
 
 它支持 5 个参数（`-h` / `--help` 除外）：`--min N`（默认 `0`）、`--privacy`（关闭）、`--json`（关闭）、`--cache PATH`（留空则不写文件，写入完整而未过滤的地区列表）、`--proxy URL`（默认直连）。附带工具位于独立目录 `tools/`，完整参数说明、示例和退出码见 [`tools/README.md`](tools/README.md)。
 
+### 自动解密账号发布（`tools/decrypt_release.py`）
+
+该工具读取 GitHub Release 中唯一 `.json.gpg` 密文及对应 `.sha256`，先校验 SHA-256，再通过 GPG 对称解密，并验证解密结果是含 `email`、`password`、`network`、`user_name`、`api_key`、`auth_code`、`created` 字段的账号数组，最后以权限受限的原子写入保存到 `--output`。支持 `--tag`、`--repo`、`--asset`、`--passphrase-file`、`--gpg`、`--force` 和 `--timeout` 参数；交互使用时默认隐藏口令输入，不打印凭据。完整参数和示例见 [`tools/README.md`](tools/README.md)。
+
 ## GitHub Actions：注册并发布加密账号
 
 仓库提供手动触发的工作流 [`.github/workflows/register-release.yml`](.github/workflows/register-release.yml)。它使用 runner 上临时创建的邮箱和账号，完成后只把 GPG 对称加密的账号 JSON 及其 SHA-256 校验文件发布到 Release；明文账号、注册日志和邮箱配置都不会进入 Release 或 Actions 日志。
@@ -176,16 +181,30 @@ python tools/regions.py --cache locations_cli.json --proxy http://127.0.0.1:8080
 
 工作流名称、版本号和标签都来自你的输入。若该标签已经存在一个 Release，工作流会失败且不会覆盖已有资产。
 
-### 3. 解密下载的资产
+### 3. 自动下载并解密（推荐）
 
-成功发布后，Release 中会有 `urnet-accounts-<version>.json.gpg` 及其 `.sha256` 校验文件。下载后在本地解密，口令由 GPG 交互式询问：
+工作流发布的 Release 资产可以由 `tools/decrypt_release.py` 自动下载、校验 SHA-256 并解密：
+
+```powershell
+# 交互式输入口令，处理最新 Release
+python tools/decrypt_release.py --output accounts.json
+
+# 指定 Release 标签；与本地加密发布流程配套使用
+python tools/decrypt_release.py --tag urnet-1.2.0 --output accounts.json
+```
+
+脚本默认使用仓库 `xiefatcat/ur-gacha` 的最新 Release。可用 `--repo` 更换仓库、用 `--asset` 直接处理本地已下载的 `.json.gpg`（同目录要有 `.sha256`），用 `--passphrase-file` 从受限文件读取口令。默认拒绝覆盖已有输出，显式加 `--force` 才会覆盖。脚本只输出账号数量和输出路径，不打印账号字段或口令。
+
+### 4. 手动解密（可选）
+
+若不想使用脚本，也可手动执行 SHA-256 校验后用 GPG 解密：
 
 ```bash
 sha256sum -c urnet-accounts-<version>.json.gpg.sha256
 gpg --output accounts.json --decrypt urnet-accounts-<version>.json.gpg
 ```
 
-Windows 下可用 `certutil -hashfile urnet-accounts-<version>.json.gpg SHA256` 核对校验值。解密后的 `accounts.json` 是可直接提供给 `ur_draw.py --accounts` 的完整账号 JSON，请保存在不被提交的位置。
+Windows 下可用 `certutil -hashfile urnet-accounts-<version>.json.gpg SHA256` 核对校验值。解密后的 `accounts.json` 可直接提供给 `ur_draw.py --accounts`，请保存在仓库外。
 
 ### 安全边界
 
@@ -197,4 +216,4 @@ Windows 下可用 `certutil -hashfile urnet-accounts-<version>.json.gpg SHA256` 
 
 ## 运行产物与发布范围
 
-注册机和抽卡机运行时会在本地生成账号、续跑状态、Clash 配置、节点明细、已尝试记录和 IP 缓存等文件，其中可能包含令牌、出口地址等敏感信息。仓库只包含 `ur_register.py`、`ur_draw.py`、`urcommon.py`、邮箱配置示例、`tools/regions.py`、`tools/README.md`、`.github/workflows/register-release.yml`、`.gitignore` 和本说明；`.gitignore` 默认忽略全部文件再按白名单放行，邮箱配置、账号文件、代理/节点输出、缓存、日志及归档均不纳入版本控制。
+注册机和抽卡机运行时会在本地生成账号、续跑状态、Clash 配置、节点明细、已尝试记录和 IP 缓存等文件，其中可能包含令牌、出口地址等敏感信息。仓库只包含 `ur_register.py`、`ur_draw.py`、`urcommon.py`、邮箱配置示例、`tools/regions.py`、`tools/decrypt_release.py`、`tools/README.md`、`.github/workflows/register-release.yml`、`.gitignore` 和本说明；`.gitignore` 默认忽略全部文件再按白名单放行，邮箱配置、账号文件、代理/节点输出、缓存、日志及归档均不纳入版本控制。

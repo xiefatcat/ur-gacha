@@ -42,3 +42,51 @@ python tools/regions.py --proxy http://127.0.0.1:8080 --cache locations_cli.json
 - `2`：拉取失败，例如网络异常、非 200 响应或返回格式不符合预期。
 
 > `locations_cli.json` 是运行时缓存，已被 `.gitignore` 忽略，不要提交实际探测结果。
+
+## `decrypt_release.py` — 自动下载并解密账号 Release
+
+自动从 GitHub Release 下载 `.json.gpg` 密文和 `.sha256` 校验文件，校验通过后调用 GPG 解密，并验证解密结果是可用的账号 JSON。它不会打印账号字段、口令或 GPG 的原始错误输出。
+
+### 依赖
+
+- Python 3.9+
+- GnuPG（`gpg`）。Windows 未加入 PATH 时，脚本会尝试查找 Git 自带的 `gpg.exe`，也可以用 `--gpg` 或环境变量 `GPG_EXE` 指定；找不到时会以退出码 `2` 提示安装或指定路径。
+- 下载 Release 资产需要访问 GitHub（公开仓库不需要令牌）。
+
+### 参数
+
+| 参数 | 必填 | 默认值 | 说明 |
+|---|---|---|---|
+| `--repo OWNER/REPO` | 否 | `xiefatcat/ur-gacha` | 要读取的 GitHub 仓库 |
+| `--tag TAG` | 否 | 最新 Release | 指定要下载的 Release 标签；与 `--asset` 互斥 |
+| `--asset PATH` | 否 | 空 | 不访问 GitHub，直接解密本地 `.json.gpg`；同目录必须有同名 `.sha256` 文件 |
+| `--output PATH` | 否 | `accounts.json` | 解密后的账号 JSON 输出路径 |
+| `--passphrase-file PATH` | 否 | 空（终端隐藏输入） | 从 UTF-8 文件读取单行口令；口令也可通过交互提示输入，不会进入命令行参数或日志 |
+| `--gpg PATH` | 否 | 自动查找 | GPG 可执行文件路径 |
+| `--force` | 否 | 关闭 | 允许覆盖已存在的输出文件；默认拒绝覆盖 |
+| `--timeout SEC` | 否 | `90` | GitHub API 和资产下载的超时秒数 |
+
+`-h` / `--help` 显示帮助。
+
+### 示例
+
+```powershell
+# 交互式输入口令，解密最新 Release
+python tools/decrypt_release.py
+
+# 指定标签和输出文件；适合从口令文件读取口令的自动化环境
+python tools/decrypt_release.py --tag urnet-1.2.0 --output D:\private\accounts.json --passphrase-file D:\private\passphrase.txt
+
+# 离线解密已经下载好的密文和校验文件
+python tools/decrypt_release.py --asset urnet-accounts-1.2.0.json.gpg --output accounts.json
+```
+
+Windows 交互输入口令时，如果终端没有回显，直接输入后按回车即可。不要使用 `echo 口令 | python ...` 这类管道，脚本不会把它当作交互输入。解密成功后会输出账号数量和输出路径，但不会显示邮箱、密码或 API Key。
+
+### 退出码
+
+- `0`：校验、解密和账号 JSON 验证成功。
+- `2`：参数、网络、校验、GPG 解密或输出文件错误。
+- `130`：用户中断。
+
+> 解密得到的 `accounts.json` 包含真实邮箱、密码和 API Key，请保存在仓库外并确认 `.gitignore` 不会放行它。解密完成后不要把口令、账号文件或密文内容提交到仓库。
