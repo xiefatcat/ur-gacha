@@ -77,6 +77,8 @@ def build(output_dir, label):
         ]
         if platform_name == "windows":
             cmd.insert(3, "--msvc=latest")
+            cmd.insert(4, "--product-version=1.0.0")
+            cmd.insert(5, "--file-version=1.0.0")
         env = os.environ.copy()
         env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
         print(f"[build] {entry} -> {binary_name}", flush=True)
