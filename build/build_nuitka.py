@@ -66,18 +66,17 @@ def build(output_dir, label):
         work_dir = nuitka_root / slug
         cmd = [
             sys.executable, "-m", "nuitka",
-            "--standalone",
             "--onefile",
             "--assume-yes-for-downloads",
-            "--output-dir", str(work_dir),
-            "--output-filename", binary_name,
+            f"--output-dir={work_dir}",
+            f"--output-filename={binary_name}",
             "--include-module=urcommon",
             "--product-name=ur-gacha",
             "--file-description=URnetwork command line tool",
             entry,
         ]
         if platform_name == "windows":
-            cmd.insert(2, "--msvc=latest")
+            cmd.insert(3, "--msvc=latest")
         env = os.environ.copy()
         env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
         print(f"[build] {entry} -> {binary_name}", flush=True)
