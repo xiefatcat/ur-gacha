@@ -2,6 +2,7 @@
 # accounts.json、mail_config.json、代理/节点输出、缓存、归档等都不会被 Git 跟踪。
 *
 !/.gitignore
+!/LICENSE
 !/README.md
 !/mail_config.example.json
 !/urcommon.py

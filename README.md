@@ -1,6 +1,6 @@
 # ur-gacha
 
-一组纯 Python 标准库实现的 URnetwork 工具：
+一组纯 Python 标准库实现的 URnetwork 工具，采用 **GNU Affero General Public License v3.0 only（AGPL-3.0-only）** 开源，详见 [`LICENSE`](LICENSE)。
 
 - `ur_register.py`：注册账号，并支持从检查点续跑。
 - `ur_draw.py`：按地区抽取并筛选出口，导出 Clash 配置。
@@ -272,4 +272,8 @@ Windows 下可用 `certutil -hashfile urnet-accounts-<version>.json.gpg SHA256` 
 
 > 打包后的注册机和抽卡机以可执行文件所在目录为默认运行目录（把 `mail_config.json` 放在与可执行文件同一目录即可读取，也可用 `UR_MAIL_CONFIG` 指定其他路径）；普通源码运行读取仓库内的 `mail_config.json`。Linux 和 Windows 工作流还会在 runner 内运行每个二进制的 `--help` 做启动冒烟测试后再上传 Release 资产。
 
-注册机和抽卡机运行时会在本地生成账号、续跑状态、Clash 配置、节点明细、已尝试记录和 IP 缓存等文件，其中可能包含令牌、出口地址等敏感信息。仓库只包含 `ur_register.py`、`ur_draw.py`、`urcommon.py`、邮箱配置示例、`tools/regions.py`、`tools/decrypt_release.py`、`tools/README.md`、`build/build_nuitka.py`、`build/requirements-nuitka.txt`、`.github/workflows/register-release.yml`、`.github/workflows/build-nuitka.yml`、`.gitignore` 和本说明；`.gitignore` 默认忽略全部文件再按白名单放行，邮箱配置、账号文件、代理/节点输出、缓存、日志及归档均不纳入版本控制。
+注册机和抽卡机运行时会在本地生成账号、续跑状态、Clash 配置、节点明细、已尝试记录和 IP 缓存等文件，其中可能包含令牌、出口地址等敏感信息。仓库只包含 `ur_register.py`、`ur_draw.py`、`urcommon.py`、邮箱配置示例、`tools/regions.py`、`tools/decrypt_release.py`、`tools/README.md`、`build/build_nuitka.py`、`build/requirements-nuitka.txt`、`.github/workflows/register-release.yml`、`.github/workflows/build-nuitka.yml`、`LICENSE`、`.gitignore` 和本说明；`.gitignore` 默认忽略全部文件再按白名单放行，邮箱配置、账号文件、代理/节点输出、缓存、日志及归档均不纳入版本控制。
+
+## 许可证
+
+本项目采用 **GNU Affero General Public License v3.0 only（AGPL-3.0-only）** 发布。你可以将本项目用于商业用途，包括收费提供服务；但在分发本项目或其修改版本，或通过网络让用户使用修改版本的功能时，需要遵守 AGPL-3.0 的源代码提供要求，向相应接收者提供完整对应源代码。许可证全文见根目录 [`LICENSE`](LICENSE)，许可证文本以 GNU 官方版本为准。
